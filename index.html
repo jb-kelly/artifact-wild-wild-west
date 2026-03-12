@@ -1,0 +1,608 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>The Artifact Wild Wild West — Cloudsmith</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Rye&family=Special+Elite&display=swap');
+* { margin:0; padding:0; box-sizing:border-box; }
+body {
+  background: #092F45;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 100vh;
+  font-family: 'Special Elite', serif;
+  overflow: hidden;
+  user-select: none;
+}
+#hud {
+  width: 620px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 8px 16px;
+  color: #fff;
+  font-family: 'Rye', serif;
+  font-size: 12px;
+  background: #092F45;
+  border: 2px solid #2A6FE1;
+  border-bottom: none;
+  border-radius: 4px 4px 0 0;
+}
+#hud .val { color: #2A6FE1; }
+#hud .lives { letter-spacing: 4px; font-size: 15px; }
+canvas { display: block; border: 2px solid #2A6FE1; box-shadow: 0 0 40px #2A6FE122; cursor: crosshair; }
+#overlay {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  text-align: center;
+  pointer-events: none;
+  width: 620px;
+}
+#overlay h1 { font-family:'Rye',serif; font-size:24px; color:#fff; line-height:1.5; text-shadow:0 2px 14px #2A6FE155; }
+#overlay h1 span { color:#2A6FE1; }
+#overlay .sub { font-size:11px; color:#b0c8e0; line-height:2; }
+#overlay .press { font-family:'Rye',serif; font-size:11px; color:#2A6FE1; animation:blink 1s step-end infinite; background:#092F45; border:2px solid #2A6FE1; padding:8px 22px; border-radius:3px; }
+#overlay .go { font-family:'Rye',serif; font-size:26px; color:#e84040; }
+#overlay .fs { font-family:'Rye',serif; font-size:15px; color:#fff; }
+@keyframes blink { 0%,100%{opacity:1} 50%{opacity:0} }
+</style>
+</head>
+<body>
+<div id="hud">
+  <div>SCORE: <span id="scoreEl" class="val">0</span></div>
+  <div id="livesEl" class="lives">🤠🤠🤠</div>
+  <div>ROUND: <span id="levelEl" class="val">1</span></div>
+</div>
+<canvas id="c" width="620" height="580"></canvas>
+<div id="overlay">
+  <h1>★ THE ARTIFACT<br><span>WILD WILD WEST</span> ★</h1>
+  <div class="sub">Wrangle every artifact into the Cloudsmith platform!<br>MOVE — Arrow Keys / WASD &nbsp;·&nbsp; LASSO — Space Bar</div>
+  <div class="press">— PRESS SPACE TO RIDE —</div>
+</div>
+
+<script>
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+const W = canvas.width, H = canvas.height;
+
+const BLUE    = '#2A6FE1';
+const LT_BLUE = '#5B9BF5';
+const NAVY    = '#092F45';
+const WHITE   = '#FFFFFF';
+
+// ── Cloudsmith logo (diamond with hole) ──────────────────────────
+function drawCSLogoOn(c, cx, cy, size, color) {
+  c.save();
+  c.translate(cx, cy);
+  c.rotate(Math.PI / 4);
+  const os = (size / 2) * 0.96, oc = os * 0.28;
+  c.beginPath();
+  c.moveTo(-os+oc,-os); c.lineTo(os-oc,-os); c.lineTo(os,-os+oc);
+  c.lineTo(os,os-oc);   c.lineTo(os-oc,os);  c.lineTo(-os+oc,os);
+  c.lineTo(-os,os-oc);  c.lineTo(-os,-os+oc);
+  c.closePath();
+  c.arc(0, 0, os * 0.46, 0, Math.PI*2, true);
+  c.fillStyle = color;
+  c.fill('evenodd');
+  c.restore();
+}
+
+// Pre-render logo for vault
+const logoOff = document.createElement('canvas');
+logoOff.width = 64; logoOff.height = 64;
+drawCSLogoOn(logoOff.getContext('2d'), 32, 32, 58, '#ffffff');
+
+// ── Format definitions with devicon CDN image URLs ───────────────
+const BASE = 'https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/';
+const FORMATS = [
+  { name:'npm',        color:'#cb3837', bg:'#ffffff', url: BASE+'npm/npm-original-wordmark.svg' },
+  { name:'Docker',     color:'#2496ED', bg:'#ffffff', url: BASE+'docker/docker-original.svg' },
+  { name:'Maven',      color:'#c71a36', bg:'#ffffff', url: BASE+'maven/maven-original.svg' },
+  { name:'Python',     color:'#3776AB', bg:'#FFD43B', url: BASE+'python/python-original.svg' },
+  { name:'NuGet',      color:'#004880', bg:'#ffffff', url: BASE+'nuget/nuget-original.svg' },
+  { name:'Helm',       color:'#277A9F', bg:'#ffffff', url: BASE+'helm/helm-original.svg' },
+  { name:'Debian',     color:'#A80030', bg:'#ffffff', url: BASE+'debian/debian-original.svg' },
+  { name:'Go',         color:'#00ADD8', bg:'#ffffff', url: BASE+'go/go-original.svg' },
+  { name:'Ruby',       color:'#CC342D', bg:'#ffffff', url: BASE+'ruby/ruby-original.svg' },
+  { name:'Conda',      color:'#44A833', bg:'#ffffff', url: BASE+'anaconda/anaconda-original.svg' },
+  { name:'Swift',      color:'#F05138', bg:'#ffffff', url: BASE+'swift/swift-original.svg' },
+  { name:'Terraform',  color:'#844FBA', bg:'#ffffff', url: BASE+'terraform/terraform-original.svg' },
+  { name:'Dart',       color:'#0175C2', bg:'#ffffff', url: BASE+'dart/dart-original.svg' },
+  { name:'Gradle',     color:'#1BA8FF', bg:'#02303A', url: BASE+'gradle/gradle-original.svg' },
+  { name:'Alpine',     color:'#0D597F', bg:'#ffffff', url: BASE+'alpinelinux/alpinelinux-original.svg' },
+  { name:'Rust/Cargo', color:'#DEA584', bg:'#1a1a1a', url: BASE+'rust/rust-original.svg' },
+  { name:'Vagrant',    color:'#1868F2', bg:'#ffffff', url: BASE+'vagrant/vagrant-original.svg' },
+  { name:'PowerShell', color:'#5391FE', bg:'#012456', url: BASE+'powershell/powershell-original.svg' },
+  { name:'Unity',      color:'#ffffff', bg:'#222222', url: BASE+'unity/unity-original.svg' },
+  { name:'Composer',   color:'#885630', bg:'#ffffff', url: BASE+'composer/composer-original.svg' },
+  // Fallback text-only formats for ones without clean devicon entries
+  { name:'RPM',        color:'#ee0000', bg:'#fff3f3', url: null },
+  { name:'CocoaPods',  color:'#EE3322', bg:'#ffffff', url: null },
+  { name:'Conan',      color:'#6699CB', bg:'#ffffff', url: null },
+  { name:'CRAN',       color:'#276DC3', bg:'#E8F0FF', url: null },
+  { name:'Hex',        color:'#6E4A7E', bg:'#f5eeff', url: null },
+  { name:'OCI',        color:'#2A6FE1', bg:'#E8F4F8', url: null },
+  { name:'Raw',        color:'#555555', bg:'#eeeeee', url: null },
+  { name:'sbt',        color:'#E05236', bg:'#fff3f0', url: null },
+  { name:'LuaRocks',   color:'#2C2D72', bg:'#eeeeff', url: null },
+  { name:'HuggingFace',color:'#FF9D00', bg:'#fffbe8', url: null },
+  { name:'NuGet',      color:'#004880', bg:'#e8f0ff', url: null },
+];
+
+// Pre-load all images
+const imgCache = {};
+FORMATS.forEach(f => {
+  if (f.url) {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.src = f.url;
+    img.onload = () => { imgCache[f.name] = img; };
+    img.onerror = () => { imgCache[f.name] = null; };
+  }
+});
+
+// ── Stars ─────────────────────────────────────────────────────────
+const STARS = Array.from({length:65}, () => ({
+  x: Math.random()*W, y: Math.random()*(H*0.54),
+  r: Math.random()*1.3+0.3, t: Math.random()*Math.PI*2,
+}));
+
+// ── Game state ────────────────────────────────────────────────────
+let state = 'title';
+let score, lives, level, tick, lassoCD, inv;
+let cowboy, artifacts, lasso, poofs, caught;
+let spawnQueue, spawnTimer;
+
+function initGame() {
+  score=0; lives=3; level=1; tick=0; lassoCD=0; inv=0;
+  cowboy = { x:W/2, y:H-118 };
+  artifacts=[]; lasso=null; poofs=[]; caught=0;
+  spawnQueue=[]; spawnTimer=0;
+  updateHUD(); buildWave();
+}
+
+function makeArtifact() {
+  // Speed and drift scale gently with level
+  const baseSpd = 0.35 + (level-1) * 0.10;
+  const drift   = 0.18 + (level-1) * 0.05;
+  const fmt = FORMATS[Math.floor(Math.random()*FORMATS.length)];
+  return {
+    x: 70 + Math.random() * (W-140),
+    y: -55 - Math.random() * 80,   // just above the top, not buried deep
+    vy: baseSpd + Math.random() * 0.28,
+    vx: (Math.random()-0.5) * drift,
+    rot: Math.random() * Math.PI * 2,
+    rs: (Math.random()-0.5) * 0.025,
+    fmt, caught: false
+  };
+}
+
+function buildWave() {
+  // Total artifacts per round: starts at 4, grows by 1 every 2 levels — very slow ramp
+  const total = Math.min(4 + Math.floor((level-1) / 2), 14);
+  // Max on screen at once: starts at 2, grows by 1 every 3 levels
+  const maxOnScreen = Math.min(2 + Math.floor((level-1) / 3), 6);
+
+  spawnQueue = Array.from({length: total}, makeArtifact);
+  // Interval between drops: starts generous (120 frames ~2s), shrinks slightly each level
+  spawnTimer = 0;
+  // Store wave config on level object for use in update
+  _wave = { total, maxOnScreen, interval: Math.max(55, 120 - (level-1)*6) };
+}
+
+let _wave = { total:4, maxOnScreen:2, interval:120 };
+
+function updateHUD() {
+  document.getElementById('scoreEl').textContent = score;
+  document.getElementById('levelEl').textContent = level;
+  const h = ['💀','🤠','🤠🤠','🤠🤠🤠'];
+  document.getElementById('livesEl').textContent = h[Math.max(0,Math.min(lives,3))];
+}
+
+// ── Input ─────────────────────────────────────────────────────────
+const keys = {};
+document.addEventListener('keydown', e => {
+  keys[e.code] = true;
+  if (e.code==='Space') {
+    e.preventDefault();
+    if (state==='title')    { startGame(); return; }
+    if (state==='gameover') { state='title'; showTitle(); return; }
+    if (state==='playing' && lassoCD===0 && !lasso) throwLasso();
+  }
+});
+document.addEventListener('keyup', e => keys[e.code]=false);
+
+function throwLasso() {
+  lasso = { x:cowboy.x, y:cowboy.y-20, vy:-16, life:48, phase:'out', caught:null };
+  lassoCD = 24;
+}
+
+function startGame() {
+  state='playing';
+  document.getElementById('overlay').style.display='none';
+  initGame();
+  requestAnimationFrame(loop);
+}
+
+function showTitle() {
+  document.getElementById('overlay').innerHTML=`
+    <h1>★ THE ARTIFACT<br><span style="color:#2A6FE1">WILD WILD WEST</span> ★</h1>
+    <div class="sub">Wrangle every artifact into the Cloudsmith platform!<br>MOVE — Arrow Keys / WASD &nbsp;·&nbsp; LASSO — Space Bar</div>
+    <div class="press">— PRESS SPACE TO RIDE —</div>`;
+  document.getElementById('overlay').style.display='flex';
+}
+
+function showGameOver() {
+  document.getElementById('overlay').innerHTML=`
+    <div class="go">YEEHAW... GAME OVER</div>
+    <div class="fs">ARTIFACTS WRANGLED: ${score}</div>
+    <div class="press">SPACE TO RIDE AGAIN</div>`;
+  document.getElementById('overlay').style.display='flex';
+}
+
+// ── Background ────────────────────────────────────────────────────
+function drawBG() {
+  const sky = ctx.createLinearGradient(0,0,0,H*0.55);
+  sky.addColorStop(0,'#030d16'); sky.addColorStop(1,'#0d2e45');
+  ctx.fillStyle=sky; ctx.fillRect(0,0,W,H*0.55);
+
+  STARS.forEach(s => {
+    s.t+=0.035;
+    const b=0.25+0.75*(0.5+0.5*Math.sin(s.t));
+    ctx.fillStyle=`rgba(255,255,255,${b})`;
+    ctx.beginPath(); ctx.arc(s.x,s.y,s.r,0,Math.PI*2); ctx.fill();
+  });
+
+  const glow=ctx.createLinearGradient(0,H*0.44,0,H*0.58);
+  glow.addColorStop(0,'rgba(42,111,225,0.28)'); glow.addColorStop(1,'transparent');
+  ctx.fillStyle=glow; ctx.fillRect(0,H*0.44,W,H*0.14);
+
+  const grd=ctx.createLinearGradient(0,H*0.55,0,H);
+  grd.addColorStop(0,'#b8722a'); grd.addColorStop(0.25,'#8f5520'); grd.addColorStop(1,'#3d1a08');
+  ctx.fillStyle=grd; ctx.fillRect(0,H*0.55,W,H*0.45);
+
+  ctx.fillStyle='#1a0c04';
+  [[30,H*0.52,130,72],[W-170,H*0.50,150,85],[W/2-50,H*0.47,110,96]].forEach(([x,y,w,h])=>{
+    ctx.beginPath();
+    ctx.moveTo(x,y+h); ctx.lineTo(x+w*0.12,y+h*0.18); ctx.lineTo(x+w*0.5,y);
+    ctx.lineTo(x+w*0.88,y+h*0.18); ctx.lineTo(x+w,y+h); ctx.fill();
+  });
+
+  ctx.fillStyle='#4a2208'; ctx.fillRect(0,H-78,W,78);
+  ctx.fillStyle=BLUE; ctx.fillRect(0,H-79,W,3);
+}
+
+// ── Vault ─────────────────────────────────────────────────────────
+function drawVault() {
+  const vw=250, vh=74, vx=W/2-125, vy=H-vh-2;
+  ctx.fillStyle=NAVY; ctx.fillRect(vx,vy,vw,vh);
+  ctx.strokeStyle=BLUE; ctx.lineWidth=2.5; ctx.strokeRect(vx,vy,vw,vh);
+  ctx.fillStyle=BLUE; ctx.fillRect(vx,vy,vw,4);
+
+  const logoSize=44;
+  drawCSLogoOn(ctx, vx+14+logoSize/2, vy+vh/2+2, logoSize, '#ffffff');
+
+  ctx.fillStyle=WHITE;
+  ctx.font="bold 16px 'Special Elite',serif";
+  ctx.textAlign='left'; ctx.textBaseline='middle';
+  ctx.fillText('cloudsmith', vx+14+logoSize+10, vy+vh/2-9);
+  ctx.fillStyle=LT_BLUE;
+  ctx.font="10px 'Special Elite',serif";
+  ctx.fillText('Artifact Platform', vx+14+logoSize+10, vy+vh/2+9);
+
+  const bx=vx+vw-44, by=vy+vh/2+2;
+  ctx.fillStyle=BLUE;
+  ctx.beginPath(); ctx.arc(bx,by,20,0,Math.PI*2); ctx.fill();
+  ctx.fillStyle=WHITE;
+  ctx.font="bold 13px 'Special Elite',serif";
+  ctx.textAlign='center'; ctx.textBaseline='middle';
+  ctx.fillText(caught,bx,by);
+}
+
+// ── Artifact crate with logo ──────────────────────────────────────
+function drawArtifact(a) {
+  ctx.save();
+  ctx.translate(a.x, a.y);
+  ctx.rotate(a.rot);
+  const sz = 28;
+
+  // Drop shadow
+  ctx.fillStyle = 'rgba(0,0,0,0.3)';
+  ctx.fillRect(-sz+3, -sz+3, sz*2, sz*2);
+
+  // Crate wood face
+  const woodGrad = ctx.createLinearGradient(-sz, -sz, sz, sz);
+  woodGrad.addColorStop(0, a.caught ? '#d4a020' : '#9a5c18');
+  woodGrad.addColorStop(1, a.caught ? '#a07010' : '#6a3c0a');
+  ctx.fillStyle = woodGrad;
+  ctx.fillRect(-sz, -sz, sz*2, sz*2);
+
+  // Wood plank lines
+  ctx.strokeStyle = a.caught ? '#b88a10' : '#7a4a10';
+  ctx.lineWidth = 1.5;
+  // Horizontal planks
+  for (let y = -sz+14; y < sz; y += 14) {
+    ctx.beginPath(); ctx.moveTo(-sz, y); ctx.lineTo(sz, y); ctx.stroke();
+  }
+  // Vertical center divide
+  ctx.beginPath(); ctx.moveTo(0, -sz); ctx.lineTo(0, sz); ctx.stroke();
+
+  // Corner metal brackets — CS blue
+  ctx.strokeStyle = BLUE;
+  ctx.lineWidth = 2.5;
+  const b = 7;
+  [[-sz,-sz],[sz,-sz],[sz,sz],[-sz,sz]].forEach(([cx,cy]) => {
+    const sx = cx < 0 ? 1 : -1, sy = cy < 0 ? 1 : -1;
+    ctx.beginPath();
+    ctx.moveTo(cx + sx*b, cy);
+    ctx.lineTo(cx, cy);
+    ctx.lineTo(cx, cy + sy*b);
+    ctx.stroke();
+  });
+
+  // Outer border
+  ctx.strokeStyle = a.caught ? '#f5c842' : BLUE;
+  ctx.lineWidth = 2;
+  ctx.strokeRect(-sz, -sz, sz*2, sz*2);
+
+  // Inner badge background (rounded square)
+  const bs = 20;
+  ctx.fillStyle = a.fmt.bg;
+  ctx.beginPath();
+  ctx.roundRect(-bs, -bs, bs*2, bs*2, 4);
+  ctx.fill();
+
+  // Try to draw the format logo image
+  const img = imgCache[a.fmt.name];
+  if (img && img.complete && img.naturalWidth > 0) {
+    try {
+      ctx.drawImage(img, -bs+2, -bs+2, bs*2-4, bs*2-4);
+    } catch(e) {
+      drawFallbackLabel(a.fmt, bs);
+    }
+  } else {
+    drawFallbackLabel(a.fmt, bs);
+  }
+
+  ctx.restore();
+}
+
+function drawFallbackLabel(fmt, bs) {
+  // Colored dot + short name
+  ctx.fillStyle = fmt.color;
+  ctx.beginPath(); ctx.arc(0, -5, 7, 0, Math.PI*2); ctx.fill();
+  ctx.fillStyle = fmt.color;
+  const n = fmt.name;
+  ctx.font = `bold ${n.length > 5 ? '6' : '7'}px monospace`;
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillStyle = fmt.bg === '#ffffff' || fmt.bg === '#fff' ? fmt.color : '#ffffff';
+  ctx.fillText(n.length > 7 ? n.slice(0,6) : n, 0, 7);
+}
+
+// ── Lasso ─────────────────────────────────────────────────────────
+function drawLasso(l) {
+  ctx.save();
+  // Rope from cowboy hand — slight curve using quadratic
+  const hx = cowboy.x+12, hy = cowboy.y-14;
+  const mx = (hx + l.x) / 2 + 10, my = (hy + l.y) / 2 - 8;
+  ctx.strokeStyle='#c8a050'; ctx.lineWidth=2.5; ctx.setLineDash([5,3]);
+  ctx.beginPath(); ctx.moveTo(hx, hy); ctx.quadraticCurveTo(mx, my, l.x, l.y); ctx.stroke();
+  ctx.setLineDash([]);
+
+  // Lasso loop glow
+  ctx.strokeStyle=LT_BLUE; ctx.lineWidth=3;
+  ctx.shadowColor=BLUE; ctx.shadowBlur=12;
+  ctx.beginPath(); ctx.arc(l.x, l.y, 20, 0, Math.PI*2); ctx.stroke();
+  // Inner rope circle
+  ctx.shadowBlur=0;
+  ctx.strokeStyle='#c8a050'; ctx.lineWidth=1.5;
+  ctx.beginPath(); ctx.arc(l.x, l.y, 20, 0, Math.PI*2); ctx.stroke();
+  ctx.restore();
+}
+
+// ── Cowboy ────────────────────────────────────────────────────────
+function drawCowboy(x, y, blink) {
+  if (blink>0 && Math.floor(blink/5)%2===0) return;
+  const cx=x, cy=y;
+
+  ctx.fillStyle='rgba(0,0,0,0.22)';
+  ctx.beginPath(); ctx.ellipse(cx,cy+32,18,5,0,0,Math.PI*2); ctx.fill();
+
+  // Boots with pointed toes
+  ctx.fillStyle='#2a1206';
+  ctx.beginPath(); ctx.moveTo(cx-15,cy+20); ctx.lineTo(cx-19,cy+30); ctx.lineTo(cx-4,cy+30); ctx.lineTo(cx-3,cy+26); ctx.lineTo(cx-3,cy+20); ctx.closePath(); ctx.fill();
+  ctx.fillStyle='#1a0c04'; ctx.fillRect(cx-13,cy+27,6,4);
+  ctx.fillStyle='#2a1206';
+  ctx.beginPath(); ctx.moveTo(cx+15,cy+20); ctx.lineTo(cx+19,cy+30); ctx.lineTo(cx+4,cy+30); ctx.lineTo(cx+3,cy+26); ctx.lineTo(cx+3,cy+20); ctx.closePath(); ctx.fill();
+  ctx.fillStyle='#1a0c04'; ctx.fillRect(cx+7,cy+27,6,4);
+
+  // Jeans — CS blue
+  ctx.fillStyle=BLUE;
+  ctx.fillRect(cx-12,cy+2,11,20); ctx.fillRect(cx+1,cy+2,11,20);
+
+  // Belt
+  ctx.fillStyle='#7a4a10'; ctx.fillRect(cx-12,cy+2,24,5);
+  ctx.fillStyle=LT_BLUE;   ctx.fillRect(cx-3,cy+3,6,4);
+
+  // Shirt
+  ctx.fillStyle='#eaeaea'; ctx.fillRect(cx-12,cy-16,24,20);
+
+  // Bandana
+  ctx.fillStyle=BLUE;
+  ctx.beginPath(); ctx.moveTo(cx-6,cy-14); ctx.lineTo(cx+6,cy-14); ctx.lineTo(cx+3,cy-7); ctx.lineTo(cx-3,cy-7); ctx.closePath(); ctx.fill();
+
+  // Arms + hands
+  ctx.fillStyle='#eaeaea';
+  ctx.fillRect(cx-19,cy-14,7,14); ctx.fillRect(cx+12,cy-14,7,14);
+  ctx.fillStyle='#d4956a';
+  ctx.fillRect(cx-19,cy,7,6); ctx.fillRect(cx+12,cy,7,6);
+
+  // Neck + head
+  ctx.fillStyle='#d4956a';
+  ctx.fillRect(cx-5,cy-22,10,8);
+  ctx.beginPath(); ctx.ellipse(cx,cy-28,12,12,0,0,Math.PI*2); ctx.fill();
+  ctx.fillStyle='#222'; ctx.fillRect(cx-5,cy-31,3,3); ctx.fillRect(cx+2,cy-31,3,3);
+  ctx.fillStyle='#3a1e08'; ctx.fillRect(cx-5,cy-24,10,2);
+
+  // ── Cowboy hat ──────────────────────────────────────────────────
+  // Brim — wide, flat, slightly curved up at sides
+  ctx.fillStyle=NAVY;
+  ctx.beginPath();
+  ctx.ellipse(cx, cy-40, 23, 5.5, 0, 0, Math.PI*2);
+  ctx.fill();
+  // Brim shading (center is darker under the crown)
+  ctx.fillStyle='rgba(0,0,0,0.35)';
+  ctx.beginPath(); ctx.ellipse(cx, cy-40, 13, 3, 0, 0, Math.PI*2); ctx.fill();
+
+  // Crown — tall tapered shape with classic pinched top crease
+  ctx.fillStyle=NAVY;
+  ctx.beginPath();
+  ctx.moveTo(cx-13, cy-40);   // brim left
+  ctx.lineTo(cx+13, cy-40);   // brim right
+  ctx.lineTo(cx+10, cy-66);   // upper right
+  ctx.quadraticCurveTo(cx+5, cy-68, cx+2, cy-66);   // right shoulder of crease
+  ctx.lineTo(cx,    cy-69);   // top centre dip
+  ctx.lineTo(cx-2,  cy-66);   // left shoulder of crease
+  ctx.quadraticCurveTo(cx-5, cy-68, cx-10, cy-66);  // upper left
+  ctx.closePath();
+  ctx.fill();
+
+  // Hat band
+  ctx.fillStyle=BLUE; ctx.fillRect(cx-13,cy-45,26,5);
+
+  // Crease line
+  ctx.strokeStyle='rgba(0,0,0,0.4)'; ctx.lineWidth=1.5;
+  ctx.beginPath(); ctx.moveTo(cx,cy-45); ctx.lineTo(cx,cy-69); ctx.stroke();
+
+  // Side dents (classic cattleman pinch)
+  ctx.strokeStyle='rgba(0,0,0,0.25)'; ctx.lineWidth=1;
+  ctx.beginPath(); ctx.moveTo(cx-10,cy-64); ctx.quadraticCurveTo(cx-6,cy-58,cx-13,cy-45); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(cx+10,cy-64); ctx.quadraticCurveTo(cx+6,cy-58,cx+13,cy-45); ctx.stroke();
+
+  // Star badge
+  ctx.fillStyle=LT_BLUE;
+  drawStar(cx, cy-54, 4);
+}
+
+function drawStar(x,y,r){
+  ctx.beginPath();
+  for(let i=0;i<5;i++){
+    const a1=(i*4*Math.PI/5)-Math.PI/2, a2=(i*4*Math.PI/5+2*Math.PI/5)-Math.PI/2;
+    i===0?ctx.moveTo(x+r*Math.cos(a1),y+r*Math.sin(a1)):ctx.lineTo(x+r*Math.cos(a1),y+r*Math.sin(a1));
+    ctx.lineTo(x+r*0.4*Math.cos(a2),y+r*0.4*Math.sin(a2));
+  }
+  ctx.closePath(); ctx.fill();
+}
+
+function drawPoof(p) {
+  const prog=1-p.life/18, r=prog*30;
+  ctx.fillStyle=`rgba(160,100,40,${(1-prog)*0.45})`;
+  ctx.beginPath(); ctx.arc(p.x,p.y,r,0,Math.PI*2); ctx.fill();
+  ctx.fillStyle=`rgba(42,111,225,${(1-prog)*0.2})`;
+  ctx.beginPath(); ctx.arc(p.x,p.y,r*0.55,0,Math.PI*2); ctx.fill();
+}
+
+// ── Update ────────────────────────────────────────────────────────
+function update() {
+  tick++;
+  if(lassoCD>0) lassoCD--;
+  if(inv>0) inv--;
+
+  const spd=3.4;
+  if((keys['ArrowLeft']||keys['KeyA'])&&cowboy.x>30) cowboy.x-=spd;
+  if((keys['ArrowRight']||keys['KeyD'])&&cowboy.x<W-30) cowboy.x+=spd;
+
+  if(lasso) {
+    if(lasso.phase==='out') {
+      lasso.y+=lasso.vy; lasso.vy+=0.40; lasso.life--;
+      for(let i=artifacts.length-1;i>=0;i--) {
+        const a=artifacts[i];
+        if(!a.caught && Math.hypot(lasso.x-a.x,lasso.y-a.y)<32) {
+          a.caught=true; lasso.caught=a; lasso.phase='return'; break;
+        }
+      }
+      if(lasso.life<=0) lasso=null;
+    } else {
+      const tx=cowboy.x+12, ty=cowboy.y-14;
+      const dx=tx-lasso.x, dy=ty-lasso.y, d=Math.hypot(dx,dy), ps=10;
+      if(d<ps+5) {
+        if(lasso.caught){ artifacts.splice(artifacts.indexOf(lasso.caught),1); score+=10*level; caught++; poofs.push({x:cowboy.x,y:cowboy.y-20,life:18}); updateHUD(); }
+        lasso=null;
+      } else {
+        lasso.x+=dx/d*ps; lasso.y+=dy/d*ps;
+        if(lasso.caught){lasso.caught.x=lasso.x; lasso.caught.y=lasso.y;}
+      }
+    }
+  }
+
+  // Drip-feed artifacts from queue, respecting max-on-screen limit
+  const onScreen = artifacts.filter(a=>!a.caught).length;
+  if (spawnQueue.length > 0 && onScreen < _wave.maxOnScreen) {
+    spawnTimer--;
+    if (spawnTimer <= 0) {
+      artifacts.push(spawnQueue.shift());
+      spawnTimer = _wave.interval;
+    }
+  }
+
+  for(let i=artifacts.length-1;i>=0;i--) {
+    const a=artifacts[i];
+    if(a.caught) continue;
+    a.x+=a.vx; a.y+=a.vy; a.rot+=a.rs;
+    if(a.x<28||a.x>W-28) a.vx*=-1;
+    if(a.y>H-79) {
+      if(inv===0){ poofs.push({x:a.x,y:H-79,life:18}); lives--; inv=80; updateHUD(); if(lives<=0){state='gameover';setTimeout(showGameOver,600);} }
+      artifacts.splice(i,1);
+    }
+  }
+
+  // Round ends only when queue is empty AND screen is clear
+  const allGone = spawnQueue.length===0 && artifacts.filter(a=>!a.caught).length===0 && !lasso;
+  if(allGone){ level++; updateHUD(); tick=0; buildWave(); }
+  poofs.forEach(p=>p.life--); poofs=poofs.filter(p=>p.life>0);
+}
+
+// ── Draw ──────────────────────────────────────────────────────────
+function draw() {
+  ctx.clearRect(0,0,W,H);
+  drawBG();
+  artifacts.forEach(a=>{if(!a.caught)drawArtifact(a);});
+  if(lasso){drawLasso(lasso); if(lasso.caught)drawArtifact(lasso.caught);}
+  drawCowboy(cowboy.x,cowboy.y,inv);
+  poofs.forEach(drawPoof);
+  drawVault();
+
+  if(tick<90&&level>0){
+    const bw=260,bh=52,bx=W/2-130,by=H/2-90;
+    ctx.fillStyle='rgba(9,47,69,0.9)'; ctx.fillRect(bx,by,bw,bh);
+    ctx.strokeStyle=BLUE; ctx.lineWidth=2; ctx.strokeRect(bx,by,bw,bh);
+    ctx.fillStyle=BLUE; ctx.fillRect(bx,by,bw,3);
+    ctx.fillStyle=WHITE; ctx.font="bold 20px 'Rye',serif";
+    ctx.textAlign='center'; ctx.textBaseline='middle';
+    ctx.fillText(`★  ROUND ${level}  ★`,W/2,by+bh/2);
+  }
+}
+
+function loop() {
+  if(state!=='playing') return;
+  update(); draw(); requestAnimationFrame(loop);
+}
+
+function titleLoop() {
+  if(state!=='title') return;
+  ctx.clearRect(0,0,W,H); drawBG(); drawCowboy(W/2,H-118,0); drawVault();
+  requestAnimationFrame(titleLoop);
+}
+
+showTitle(); titleLoop();
+</script>
+</body>
+</html>
